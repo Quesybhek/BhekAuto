@@ -1,0 +1,6 @@
+{
+  "name": "BhekAuto",
+  "description": "AI workflow automation builder and runner for chaining multi-step Gemini pipelines with cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

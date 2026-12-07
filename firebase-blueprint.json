@@ -1,0 +1,163 @@
+{
+  "entities": {
+    "Workflow": {
+      "title": "Workflow",
+      "description": "User-authored multi-step AI automation workflow pipeline.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid."
+        },
+        "name": {
+          "type": "string",
+          "description": "Workflow title (1 to 100 characters)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Brief summary of what the workflow automates (up to 500 characters)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Productivity", "Content", "Engineering", "Research", "Operations"],
+          "description": "Automation domain category."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Up to 8 user-assigned workflow tags (e.g., Draft, Production, Utility)."
+        },
+        "sampleInput": {
+          "type": "string",
+          "description": "Default sample input text for quick testing (up to 4000 characters)."
+        },
+        "steps": {
+          "type": "array",
+          "description": "Ordered list of 1 to 12 automation step objects."
+        },
+        "runCount": {
+          "type": "integer",
+          "description": "Total number of times this workflow has executed."
+        },
+        "lastRunStatus": {
+          "type": "string",
+          "enum": ["completed", "failed"],
+          "description": "Optional status of the most recent execution."
+        },
+        "lastRunAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp of the most recent execution (FieldValue.serverTimestamp())."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "description",
+        "category",
+        "sampleInput",
+        "steps",
+        "runCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkflowRun": {
+      "title": "WorkflowRun",
+      "description": "Execution trace and synthesized output of an automation workflow run.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid."
+        },
+        "workflowId": {
+          "type": "string",
+          "description": "Identifier of the parent workflow document."
+        },
+        "workflowName": {
+          "type": "string",
+          "description": "Snapshot of the workflow name at execution time."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["running", "completed", "failed"],
+          "description": "Execution status."
+        },
+        "inputText": {
+          "type": "string",
+          "description": "Input text supplied to the workflow (up to 8000 characters)."
+        },
+        "finalOutput": {
+          "type": "string",
+          "description": "Final synthesized output produced by the last step (up to 20000 characters)."
+        },
+        "errorMessage": {
+          "type": "string",
+          "description": "Optional failure reason when status is failed (up to 1000 characters)."
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Total execution duration in milliseconds."
+        },
+        "stepCount": {
+          "type": "integer",
+          "description": "Number of steps in the executed pipeline."
+        },
+        "stepResults": {
+          "type": "array",
+          "description": "Bounded list of up to 12 per-step execution trace objects."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "workflowId",
+        "workflowName",
+        "status",
+        "inputText",
+        "finalOutput",
+        "durationMs",
+        "stepCount",
+        "stepResults",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/workflows/{workflowId}": {
+      "schema": {
+        "$ref": "#/entities/Workflow"
+      },
+      "description": "User-scoped automation workflows."
+    },
+    "/users/{userId}/runs/{runId}": {
+      "schema": {
+        "$ref": "#/entities/WorkflowRun"
+      },
+      "description": "User-scoped workflow execution logs."
+    }
+  }
+}

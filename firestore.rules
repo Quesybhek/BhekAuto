@@ -1,0 +1,143 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidCategory(category) {
+      return category in ['Productivity', 'Content', 'Engineering', 'Research', 'Operations'];
+    }
+
+    function isValidWorkflow(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.category is string && isValidCategory(data.category) &&
+             (!('tags' in data) || (
+               data.tags is list &&
+               data.tags.size() <= 8 &&
+               (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 24))
+             )) &&
+             data.sampleInput is string && data.sampleInput.size() <= 4000 &&
+             data.steps is list && data.steps.size() >= 1 && data.steps.size() <= 12 &&
+             data.steps[0] is map &&
+             data.runCount is int && data.runCount >= 0 &&
+             (!('lastRunStatus' in data) || (data.lastRunStatus is string && data.lastRunStatus in ['completed', 'failed'])) &&
+             (!('lastRunAt' in data) || (data.lastRunAt is timestamp && data.lastRunAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWorkflowRun(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             isValidId(data.workflowId) &&
+             data.workflowName is string && data.workflowName.size() >= 1 && data.workflowName.size() <= 100 &&
+             data.status is string && data.status in ['running', 'completed', 'failed'] &&
+             data.inputText is string && data.inputText.size() <= 8000 &&
+             data.finalOutput is string && data.finalOutput.size() <= 20000 &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 1000)) &&
+             data.durationMs is int && data.durationMs >= 0 &&
+             data.stepCount is int && data.stepCount >= 0 && data.stepCount <= 12 &&
+             data.stepResults is list && data.stepResults.size() <= 12 &&
+             (data.stepResults.size() == 0 || data.stepResults[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/workflows/{workflowId} {
+      allow get: if isOwner(userId) && isValidId(workflowId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(workflowId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'description', 'category',
+                         'sampleInput', 'steps', 'runCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'description', 'category', 'tags',
+                         'sampleInput', 'steps', 'runCount',
+                         'lastRunStatus', 'lastRunAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWorkflow(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(workflowId) &&
+                       isValidWorkflow(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Edit workflow configuration
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'description', 'category', 'tags', 'sampleInput', 'steps', 'updatedAt'
+                         ]) ||
+                         // Action 2: Record execution stats after a run
+                         (
+                           incoming().runCount >= existing().runCount &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'runCount', 'lastRunStatus', 'lastRunAt', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(workflowId);
+    }
+
+    match /users/{userId}/runs/{runId} {
+      allow get: if isOwner(userId) && isValidId(runId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(runId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'workflowId', 'workflowName', 'status',
+                         'inputText', 'finalOutput', 'durationMs', 'stepCount',
+                         'stepResults', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'workflowId', 'workflowName', 'status',
+                         'inputText', 'finalOutput', 'errorMessage',
+                         'durationMs', 'stepCount', 'stepResults', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWorkflowRun(incoming());
+
+      // Terminal State Locking: only 'running' runs can transition to 'completed' or 'failed'
+      allow update: if isOwner(userId) &&
+                       isValidId(runId) &&
+                       isValidWorkflowRun(incoming()) &&
+                       existing().status == 'running' &&
+                       incoming().status in ['completed', 'failed'] &&
+                       incoming().userId == existing().userId &&
+                       incoming().workflowId == existing().workflowId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'finalOutput', 'errorMessage', 'durationMs', 'stepResults', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(runId);
+    }
+  }
+}
